@@ -211,6 +211,7 @@ export class Shelf {
   /** Build a title's book: its spine art, materials and model (the cover shows plain binding until its art exists). */
   buildModel(e) {
     if (e.model) return;
+    this.readingLayout = null;
     const app = this.app;
     const pr = app.paperFor(e.meta);
     e.tex = { spine: spineArt(e.meta, e.look, e.d.arc, e.d.Hc, e.d.T + 0.35, app.maxAniso) };
@@ -228,6 +229,7 @@ export class Shelf {
   /** Let a far book go: back to a cheap entry. */
   dropModel(e) {
     if (!e.model) return;
+    this.readingLayout = null;
     this.clearMarkers(e);
     e.slot.remove(e.model.group);
     e.model.dispose();
@@ -323,6 +325,7 @@ export class Shelf {
 
   /** Re-render the generated textures of one book (after title/look edits). */
   refreshEntry(meta) {
+    this.readingLayout = null;
     const e = this.all.get(meta.id);
     if (!e) return;
     e.meta = meta;
@@ -436,6 +439,7 @@ export class Shelf {
     e.coverState = 'loading';
     const finish = (tex) => {
       if (e.coverState !== 'loading' || !e.mats) return tex.dispose();
+      this.readingLayout = null;
       e.coverTex = tex;
       setBindingArt(e.mats.cover, e.coverTex);
       e.mats.cover.color.set(0xffffff);
@@ -459,6 +463,7 @@ export class Shelf {
   }
 
   releaseCover(e) {
+    this.readingLayout = null;
     if (e.coverTex) e.coverTex.dispose();
     e.coverTex = null;
     if (e.mats) {
@@ -698,6 +703,24 @@ export class Shelf {
   // ------------------------------------------------------------------ frame
   update(dt, force = false) {
     if (this.app.bookcase?.on) return false; // (you have stepped back: it places the books)
+    // An open book has a stationary shelf behind it. Reuse only its settled
+    // geometry. Moving lights, the book, ink and the camera still run every frame.
+    const reading = !force && dt > 0 && this.hiddenEntry && this.app.reader.isOpen &&
+      this.app.reader.entry === this.hiddenEntry && this.openGap === 1 &&
+      !this.lift && !this.dragging && !this.rowDragging && !this.gliding &&
+      this.rowPos === this.r && !this.rowV.v && this.p === this.pTarget && !this.row.pv.v;
+    const cache = this.readingLayout;
+    if (reading && cache && cache.row === this.row && cache.book === this.hiddenEntry &&
+        cache.p === this.p && cache.selected === this.selected && cache.width === this.openGapWidth &&
+        cache.reach === this.halfWide && cache.stage === this.app.stage) {
+      if (this.app.stage) {
+        this.app.stage.rushing = false;
+        this.applyBoxes(cache.boxes, cache.sum, false);
+      }
+      return false;
+    }
+    this.readingLayout = null;
+    this.settled = !!reading;
     let moving = force;
     // the bookcase eases to its shelf
     if (!this.rowDragging) {
@@ -729,6 +752,10 @@ export class Shelf {
     this.pWas = this.p;
     this.rowWas = this.rowPos;
     if (this.app.stage) this.app.stage.rushing = dt > 0 && gone > 4 * dt;
+    if (this.settled && !moving && this.app.stage) {
+      this.readingLayout = { row: this.row, book: this.hiddenEntry, p: this.p, selected: this.selected,
+        width: this.openGapWidth, reach: this.halfWide, stage: this.app.stage };
+    }
     this.layBoxes(moving);
     return moving || this.dragging;
   }
@@ -792,6 +819,12 @@ export class Shelf {
       for (const g of h.mats.gates.gateT.value) g.set(0, 0);
       h.mats.gates.foot.value = -1e4;
     }
+    if (this.readingLayout) Object.assign(this.readingLayout, { boxes: all, sum });
+    this.applyBoxes(all, sum, force);
+  }
+
+  applyBoxes(all, sum, force) {
+    const { app } = this;
     const lamps = app.lamps ? app.lamps.boxes() : [];
     for (const b of lamps) sum = (sum * 31 + Math.round(b.x * 100) * 7.13 + Math.round(b.z * 100) * 3.77 + Math.round(b.y1 * 100) * 5.39) % 1e9; // (a candle burns down a hair every frame)
     if (!force && sum === this.boxSum) return;
@@ -849,6 +882,7 @@ export class Shelf {
       const prev = e.yaw;
       e.yaw = dt > 0 ? smoothDamp(e.yaw, target, e.yawV, smoothT, dt) : target;
       if (Math.abs(e.yaw - prev) > 1e-5) moving = true;
+      if (e.off || e.yaw !== target || e.yawV.v !== 0) this.settled = false;
       // lazily hold covers for books near the centre of the current shelf
       const dist = Math.abs(i - pc);
       // (the shelf you look at lets go of covers far from the middle too: before, only other shelves did, so

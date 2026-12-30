@@ -1,7 +1,7 @@
 // The panel: every book, one book, one of your shelves, the settings. What a book is made of is shown as swatches of the
 // real thing and as this very book's covers and spines.
 import { ICON, nameIt } from './icons.js';
-import { sectionsOf } from './arrange.js';
+import { groupByShelf, sectionsOf } from './arrange.js';
 import { bare, folders, partsOf, way, within } from './places.js';
 import { fromOf, pageOf, readTo } from './leaves.js';
 import { BINDINGS, bindingKind, defaultBinding, setDefaultBinding } from './binding.js';
@@ -15,7 +15,8 @@ import { $, DESKTOP, books, choose, esc, field, fill, slider, typing, clearing, 
 import { SKIN_TILES, coverPic, spinePic, spineSize, tile } from './ui-pictures.js';
 
 const bytes = (n) => (n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n > 1e6 ? `${(n / 1e6).toFixed(n > 1e7 ? 0 : 1)} MB` : `${Math.max(1, Math.round((n || 0) / 1e3))} KB`);
-const byTitle = (a, b) => (a.title || '').localeCompare(b.title || '', undefined, { sensitivity: 'base', numeric: true });
+const titleOrder = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+const byTitle = (a, b) => titleOrder.compare(a.title || '', b.title || '');
 const read = (m) => (m.pages ? Math.min(100, Math.round((100 * readTo(m)) / m.pages)) : 0);
 
 /** A bin that asks before it acts: ✓ does it, × doesn't. */
@@ -113,6 +114,8 @@ export class PanelUI {
        <button type="button" class="ib" data-act="select" aria-label="Tick several" title="Tick several" aria-pressed="false">${ICON.select}</button>`,
     );
     const list = body.querySelector('#all-books');
+    // This index owns its DOM until the panel is replaced.
+    const buttons = Array.from(list.querySelectorAll('[data-id]'));
     const here = list.querySelector('.here');
     if (here) here.scrollIntoView({ block: 'center' });
     store.goneBooks().then((gone) => {
@@ -132,9 +135,10 @@ export class PanelUI {
           return [m.id, { own: fold(`${m.title} ${m.author || ''}`).f, place: fold(at.join(' ')).f, said: way(at) }];
         }),
       );
+      const groups = groupByShelf(metas);
       const all = app.shelves.flatMap((s) => [
-        { s, path: [], name: s.name, above: '', count: metas.filter((m) => m.shelf === s.id).length },
-        ...folders(metas, s.id).map((x) => ({ s, path: x.path, name: bare(x.name), above: way([s.name, ...x.path.slice(0, -1).map(bare)]), count: x.count })),
+        { s, path: [], name: s.name, above: '', count: groups.get(s.id)?.length || 0 },
+        ...folders(groups.get(s.id) || [], s.id).map((x) => ({ s, path: x.path, name: bare(x.name), above: way([s.name, ...x.path.slice(0, -1).map(bare)]), count: x.count })),
       ]).map((x) => ({ ...x, f: fold(x.name).f }));
       body.querySelector('#found-folders').addEventListener('click', (e) => {
         const b = e.target.closest('[data-folder]');
@@ -144,17 +148,26 @@ export class PanelUI {
         if (app.reader.isOpen) return void app.openBookById(metas.find((m) => m.shelf === s.id && within(partsOf(m.section), path)).id);
         app.goToFolder(s.id, path);
       });
+      const rows = buttons.map((button) => ({
+        button, item: button.parentElement, info: its.get(button.dataset.id), hit: true, tell: false,
+      }));
       find.addEventListener('input', () => {
         const words = fold(find.value).f.split(' ').filter(Boolean);
         let n = 0;
-        for (const b of list.querySelectorAll('[data-id]')) {
-          const { own, place, said } = its.get(b.dataset.id);
+        for (const row of rows) {
+          const { own, place, said } = row.info;
           const hit = words.every((w) => own.includes(w) || place.includes(w));
-          b.parentElement.hidden = !hit;
+          if (hit !== row.hit) {
+            row.item.hidden = !hit;
+            row.hit = hit;
+          }
           n += hit;
           // (found by where it stands: that is said)
           const tell = hit && words.length > 0 && !words.every((w) => own.includes(w));
-          let p = b.querySelector('.place');
+          if (tell === row.tell) continue;
+          row.tell = tell;
+          const b = row.button;
+          const p = b.querySelector('.place');
           if (tell && !p) b.querySelector('.w').append(Object.assign(document.createElement('small'), { className: 'place', textContent: said }));
           else if (!tell && p) p.remove();
           for (const x of b.querySelectorAll('small:not(.place)')) x.hidden = tell;
@@ -167,7 +180,7 @@ export class PanelUI {
         this.panel.querySelector('.find .n').textContent = words.length ? n : '';
       });
       typing(find, () => {
-        const b = [...list.querySelectorAll('[data-id]')].find((x) => !x.parentElement.hidden);
+        const b = buttons.find((x) => !x.parentElement.hidden);
         if (b && !on()) b.click();
         else find.blur();
       });
@@ -193,7 +206,7 @@ export class PanelUI {
     });
     act('all').addEventListener('click', () => {
       // (after a search: the ones it left)
-      const seen = metas.filter((m) => !list.querySelector(`[data-id="${CSS.escape(m.id)}"]`).parentElement.hidden);
+      const seen = metas.filter((_, i) => !buttons[i].parentElement.hidden);
       const every = picked.size === seen.length;
       picked.clear();
       if (!every) for (const m of seen) picked.add(m.id);

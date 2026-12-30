@@ -262,7 +262,10 @@ class App {
 
   // ================================================================= library
   async loadLibrary(selectId, { animate = false } = {}) {
-    this.metas = await store.listBooks();
+    // Read the mark keys once alongside the metadata. If this lookup fails,
+    // keep the original per-book fallback rather than guessing about ink.
+    const [metas, counts] = await Promise.all([store.listBooks(), store.countMarks().catch(() => null)]);
+    this.metas = metas;
     // books from before one type system for every spine were given a random style (serif, mono or sans): they
     // take the house style once; a style picked later in Details stays
     const retype = this.metas.filter((m) => m.look && (m.look.type || 0) < 2);
@@ -272,13 +275,14 @@ class App {
       if (['#e58a6a', '#9fd0c0'].includes(m.look.accent)) m.look.accent = '#d9ab5f';
     }
     if (retype.length) store.putBooks(retype).catch((e) => console.warn('retype', e));
-    this.marks = await store.countMarks().catch(() => new Map());
+    this.marks = counts || new Map();
     const laid = [];
-    for (const m of this.metas) if (await this.lay(m)) laid.push(m);
+    for (const m of this.metas) if (await this.lay(m, counts)) laid.push(m);
     if (laid.length) store.putBooks(laid).catch((e) => console.warn('lay', e));
     if (reconcileShelves(this.shelves, this.metas)) saveShelves(this.shelves);
     if (!selectId) {
-      const recent = [...this.metas].sort((a, b) => (b.openedAt || 0) - (a.openedAt || 0))[0];
+      let recent = null;
+      for (const m of this.metas) if (!recent || (m.openedAt || 0) > (recent.openedAt || 0)) recent = m;
       selectId = recent ? recent.id : null;
     }
     this.arrange(selectId, { animate });
@@ -292,12 +296,14 @@ class App {
    * A cover printed on the outside is not a page inside as well (leaves.js): when that has changed for a book, or more is
    * known about it, its pages are laid on the leaves anew. Whether anything changed (then it wants saving).
    */
-  async lay(meta) {
+  async lay(meta, counts = null) {
     let kept = false;
     const r = this.reader;
     const open = r.isOpen && r.meta.id === meta.id;
     const out = meta.turned ? pagesFor(meta) < meta.turned : fromFor(meta) > 1;
-    if (meta.cut == null && out) {
+    // Only use the snapshot while initialising the library. An open book can
+    // have pending strokes. Legacy IDs containing the key separator fall back.
+    if (meta.cut == null && out && (open || !counts || String(meta.id).includes('|') || counts.has(String(meta.id)))) {
       // (you wrote on page 1: it stays inside too)
       const marks = open ? r.ink.marks : await store.getMarks(meta.id).catch(() => new Map());
       if ((marks.get(realPage(meta, 1)) || []).length) {

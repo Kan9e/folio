@@ -103,16 +103,29 @@ function hueKey(hex) {
 }
 
 function compare(order, marks) {
-  const by = (f) => (a, b) => collator.compare(f(a), f(b));
+  // Only memoise for this sort: changing a title or author must affect the next one.
+  const memo = (key) => {
+    const keys = new Map();
+    return (m) => {
+      if (!keys.has(m)) keys.set(m, key(m));
+      return keys.get(m);
+    };
+  };
+  const title = memo((m) => titleKey(m.title));
+  const byTitle = (a, b) => collator.compare(title(a), title(b));
   switch (order) {
     case 'title':
-      return by((x) => titleKey(x.title));
-    case 'author':
-      return (a, b) => collator.compare(authorKey(a), authorKey(b)) || collator.compare(titleKey(a.title), titleKey(b.title));
+      return byTitle;
+    case 'author': {
+      const author = memo(authorKey);
+      return (a, b) => collator.compare(author(a), author(b)) || byTitle(a, b);
+    }
     case 'recent':
       return (a, b) => (b.openedAt || 0) - (a.openedAt || 0) || b.addedAt - a.addedAt;
-    case 'colour':
-      return (a, b) => hueKey(a.look && a.look.cloth) - hueKey(b.look && b.look.cloth) || collator.compare(titleKey(a.title), titleKey(b.title));
+    case 'colour': {
+      const hue = memo((m) => hueKey(m.look && m.look.cloth));
+      return (a, b) => hue(a) - hue(b) || byTitle(a, b);
+    }
     case 'size':
       // tall to short, then thick to thin: a tidy shelf
       return (a, b) => (a.aspect || 0.7) - (b.aspect || 0.7) || (b.pages || 0) - (a.pages || 0);
@@ -169,6 +182,16 @@ export function newShelfId() {
   return 's-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 }
 
+// Preserve insertion order, including the original order of ties.
+export function groupByShelf(metas) {
+  const groups = new Map();
+  for (const m of metas) {
+    if (!groups.has(m.shelf)) groups.set(m.shelf, []);
+    groups.get(m.shelf).push(m);
+  }
+  return groups;
+}
+
 // ------------------------------------------------------------------ the layout
 /**
  * What stands where. Returns { mode: 'row' | 'case', rows: [{ key, label, metas, sections }] } where sections
@@ -177,8 +200,10 @@ export function newShelfId() {
 export function layout(metas, { group = 'none', order = 'added', reverse = false, shelves = [], marks = new Map() } = {}) {
   const sort = (list) => sortBooks(list, order, reverse, marks);
   if (group === 'shelves') {
-    const rows = shelves.map((s) => shelfRow(s, metas.filter((m) => m.shelf === s.id), sort));
-    const loose = metas.filter((m) => !m.shelf || !shelves.some((s) => s.id === m.shelf));
+    const groups = groupByShelf(metas);
+    const rows = shelves.map((s) => shelfRow(s, groups.get(s.id) || [], sort));
+    const known = new Set(shelves.map((s) => s.id));
+    const loose = metas.filter((m) => !m.shelf || !known.has(m.shelf));
     if (loose.length || !rows.length) rows.push({ key: 'shelf:none', shelfId: null, label: shelves.length ? 'Not on a shelf' : 'All books', metas: sort(loose) });
     return { mode: 'case', rows };
   }

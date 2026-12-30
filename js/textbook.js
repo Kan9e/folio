@@ -169,18 +169,29 @@ export class Places {
   }
   /** The page it is on: the last one that doesn't begin after it. */
   page([b, l]) {
-    let best = 0;
-    let top = null;
-    for (let k = 0; k < this.pages; k++) {
-      const n = this.rtl ? this.pages - k : k + 1;
-      const [x, y] = this.at(n);
-      if (x > b || (x === b && y > l)) continue;
-      if (!top || x > top[0] || (x === top[0] && y > top[1])) {
-        top = [x, y];
-        best = n;
+    // Build once on first lookup. Page starts may repeat (blank pages), and
+    // notes can be out of order. Ties keep the first page in reading order.
+    const p = this.map.places;
+    if (!this.order) {
+      const order = [];
+      let sorted = true;
+      for (let k = 0; k < this.pages; k++) {
+        const i = 2 * (this.rtl ? this.pages - k - 1 : k);
+        const j = order[order.length - 1];
+        if (k && (p[j] > p[i] || (p[j] === p[i] && p[j + 1] > p[i + 1]))) sorted = false;
+        order.push(i);
       }
+      if (!sorted) order.sort((i, j) => p[i] - p[j] || p[i + 1] - p[j + 1]);
+      this.order = order.filter((i, k) => !k || p[i] !== p[order[k - 1]] || p[i + 1] !== p[order[k - 1] + 1]);
     }
-    return best || (this.rtl ? this.pages : 1);
+    let lo = 0, hi = this.order.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      const i = this.order[mid];
+      if (p[i] > b || (p[i] === b && p[i + 1] > l)) hi = mid;
+      else lo = mid + 1;
+    }
+    return lo ? this.order[lo - 1] / 2 + 1 : (this.rtl ? this.pages : 1);
   }
 }
 
