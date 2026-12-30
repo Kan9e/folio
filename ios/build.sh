@@ -24,7 +24,7 @@ sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
 xcrun --sdk iphoneos swiftc -O -whole-module-optimization -swift-version 5 -parse-as-library \
   -target arm64-apple-ios17.0 -module-cache-path "$out/ModuleCache" -sdk "$sdk" \
   -module-name Folio -Xlinker -no_adhoc_codesign ios/Folio.swift ios/LocalAssets.swift -o "$app/Folio"
-xcrun lipo -verify_arch arm64 "$app/Folio"
+xcrun lipo "$app/Folio" -verify_arch arm64
 name="Folio-1.0.5-iOS-arm64.ipa"
 (cd "$tmp" && /usr/bin/zip -q -X -r "$name" Payload)
 unzip -tq "$tmp/$name"
