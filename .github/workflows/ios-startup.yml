@@ -1,0 +1,29 @@
+name: Folio iPhone startup
+on:
+  push:
+    branches: [ios-startup-test]
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check the first frame in an empty iPhone simulator
+        run: bash ios/simulator.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iPhone-startup
+          path: build/startup.png
+          if-no-files-found: ignore
+      - name: Package iPhone and iPad app
+        run: bash ios/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Folio-iOS
+          path: build/*.ipa
+          compression-level: 0
