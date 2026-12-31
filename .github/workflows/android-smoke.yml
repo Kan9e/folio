@@ -1,0 +1,34 @@
+name: Android emulator check
+on:
+  push:
+    branches: [android-performance]
+    paths: ['android/smoke/**', '.github/workflows/android-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  read:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and start a disposable emulator
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+          export FOLIO_KEY_DIR="$RUNNER_TEMP/folio-test"
+          bash android/build.sh
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          image="system-images;android-36;google_apis;x86_64"
+          sdkmanager "$image" 'emulator' > "$RUNNER_TEMP/sdk-log" || { tail -c 1800 "$RUNNER_TEMP/sdk-log"; exit 1; }
+          echo no | avdmanager create avd --name folio -k "$image" --device pixel_4
+          "$ANDROID_HOME/emulator/emulator" @folio -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > "$RUNNER_TEMP/emulator-log" 2>&1 &
+          trap 'adb emu kill || true' EXIT
+          timeout 260 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 3; done' || { tail -60 "$RUNNER_TEMP/emulator-log"; exit 1; }
+          adb shell input keyevent 82
+          adb shell wm size 720x1280
+          adb shell wm density 300
+          adb shell dumpsys webviewupdate | head -12
+          bash android/smoke/run.sh
