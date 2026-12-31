@@ -38,11 +38,10 @@ codesign --force -s - "$app"
 xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$app"
 xcrun simctl launch --stdout="$PWD/build/out.log" --stderr="$PWD/build/err.log" "$device" io.github.kan9e.folio
+trap 'cat build/out.log 2>/dev/null || true; tail -50 build/err.log 2>/dev/null || true' EXIT
 for i in $(seq 1 30); do
     sleep 2
     if grep -q PROBE_READY build/out.log; then sleep 3; break; fi
 done
-cat build/out.log || true
-tail -50 build/err.log || true
 xcrun simctl io "$device" screenshot build/startup.png || true
 grep -q PROBE_READY build/out.log
