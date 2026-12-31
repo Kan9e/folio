@@ -6,8 +6,44 @@ import Network
 
 final class LocalAssets {
     private let queue = DispatchQueue(label: "folio.assets", qos: .userInitiated)
-    private let root = Bundle.main.bundleURL.appendingPathComponent("Web", isDirectory: true)
-    private lazy var canonicalRoot = root.resolvingSymlinksInPath().pathComponents
+    private let bundle: URL
+    private var files: [String: Int] = [:]
+    private var startup: [String: Data] = [:]
+
+    init(bundle: URL = Bundle.main.bundleURL) { self.bundle = bundle }
+
+    // Only signed, build-indexed assets are addressable. Do not compare the
+    // textual spelling of absolute sandbox URLs or convert them back to URLs.
+    private func readAsset(_ key: String) throws -> Data {
+        if let data = startup[key] { return data }
+        guard let size = files[key] else { throw CocoaError(.fileNoSuchFile) }
+        let path = (bundle.path as NSString).appendingPathComponent("Web/" + key)
+        let handle = try FileHandle(forReadingFrom: URL(fileURLWithPath: path, isDirectory: false))
+        defer { try? handle.close() }
+        let bytes = try handle.readToEnd() ?? Data()
+        guard bytes.count == size else { throw CocoaError(.fileReadCorruptFile) }
+        return bytes
+    }
+
+    private func prepare() throws {
+        startup.removeAll()
+        activity = "read FolioWeb.json"
+        let index = try Data(contentsOf: bundle.appendingPathComponent("FolioWeb.json"))
+        files = try JSONDecoder().decode([String: Int].self, from: index)
+        guard files.keys.allSatisfy({ key in
+            !key.contains("\0") && !key.contains("\\") &&
+                key.split(separator: "/", omittingEmptySubsequences: false).allSatisfy {
+                    !$0.isEmpty && !$0.hasPrefix(".")
+                }
+        }) else { throw CocoaError(.fileReadCorruptFile) }
+        for key in ["index.html", "js/main.js"] {
+            activity = "read " + key
+            let data = try readAsset(key)
+            guard !data.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+            startup[key] = data
+        }
+    }
+
     private var listener: NWListener?
     private var activity = "idle"
     private var served = 0
@@ -46,10 +82,11 @@ final class LocalAssets {
             errors = 0
             lastMissing = ""
             activity = "starting"
-            guard FileManager.default.fileExists(atPath: root.appendingPathComponent("index.html").path),
-                  FileManager.default.fileExists(atPath: root.appendingPathComponent("js/main.js").path) else {
-                activity = "bundle incomplete"
-                DispatchQueue.main.async { result(.failure(CocoaError(.fileNoSuchFile))) }
+            do {
+                try prepare()
+                activity = "binding"
+            } catch {
+                DispatchQueue.main.async { result(.failure(error)) }
                 return
             }
             let key = "folio.local.port"
@@ -122,26 +159,23 @@ final class LocalAssets {
                   }),
                   let path = fields[1].split(separator: "?").first?.removingPercentEncoding,
                   path.hasPrefix("/\(self.route)/"), !path.contains("\0"), !path.contains("\\"),
-                  !path.split(separator: "/").contains("..") else { self.missing(conn); return }
-            // Compare path components, not strings. iOS can spell the container
-            // with or without a /private prefix. Resolve both sides the same way.
-            let relative = String(path.dropFirst(self.route.count + 2))
-            let segments = relative.split(separator: "/", omittingEmptySubsequences: false)
-            guard !segments.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." }) else {
+                  !path.split(separator: "/").contains("..") else { self.lastMissing = "request"; self.missing(conn); return }
+            let key = String(path.dropFirst(self.route.count + 2))
+            guard self.files[key] != nil else {
+                self.lastMissing = "not indexed"
                 self.missing(conn)
                 return
             }
-            let file = segments.reduce(self.root) {
-                $0.appendingPathComponent(String($1), isDirectory: false)
-            }.resolvingSymlinksInPath()
-            guard file.pathComponents.starts(with: self.canonicalRoot),
-                  let contents = try? Data(contentsOf: file, options: .mappedIfSafe) else {
-                self.lastMissing = "asset"
+            let contents: Data
+            do {
+                contents = try self.readAsset(key)
+            } catch {
+                self.lastMissing = "read " + key + " (" + String((error as NSError).code) + ")"
                 self.missing(conn)
                 return
             }
             self.served += 1
-            let mime = self.types[file.pathExtension.lowercased()] ?? "application/octet-stream"
+            let mime = self.types[(key as NSString).pathExtension.lowercased()] ?? "application/octet-stream"
             let header = "HTTP/1.1 200 OK\r\nContent-Type: \(mime)\r\nContent-Length: \(contents.count)\r\nCache-Control: private, max-age=31536000, immutable\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n"
             conn.send(content: Data(header.utf8), isComplete: false, completion: .idempotent)
             conn.send(content: fields[0] == "HEAD" ? Data() : contents, completion: .contentProcessed { _ in conn.cancel() })

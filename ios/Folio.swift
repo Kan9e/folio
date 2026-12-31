@@ -140,7 +140,7 @@ final class Reader: UIViewController, WKNavigationDelegate, WKDownloadDelegate, 
 
     @objc private func inspectLaunch(_ gesture: UILongPressGestureRecognizer) {
         guard gesture.state == .began, panel.isHidden, presentedViewController == nil else { return }
-        let report = ["Folio b3 · iOS \(UIDevice.current.systemVersion)", stage, network, page, reason]
+        let report = ["Folio b4 · iOS \(UIDevice.current.systemVersion)", stage, network, page, reason]
             .filter { !$0.isEmpty }.joined(separator: "\n")
         let alert = UIAlertController(title: "Folio", message: report, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "复制诊断", style: .default) { _ in

@@ -10,6 +10,8 @@ xcrun simctl boot "$device" || true
 cp ios/Info.plist "$app"
 plutil -replace CFBundleSupportedPlatforms.0 -string iPhoneSimulator "$app/Info.plist"
 cp -R assets css fonts icons js vendor index.html manifest.webmanifest sw.js LICENSE COPYRIGHT "$app/Web/"
+stamp="$(python3 ios/index-assets.py "$app")"
+plutil -insert FolioAssets -string "$stamp" "$app/Info.plist"
 # Observe the existing view without adding a production inspection endpoint.
 python3 - <<'PY'
 from pathlib import Path
@@ -28,8 +30,6 @@ s = s.replace('super.viewDidLoad()', '''super.viewDidLoad()
         }''')
 Path('build/Folio.swift').write_text(s)
 s=Path('ios/LocalAssets.swift').read_text().replace('switch state {','print("PROBE listener", state, server.port as Any); switch state {',1)
-s=s.replace('let fields = lines[0]', 'if self.served == 0 { print("PROBE request", lines.first ?? "?", lines.filter { $0.lowercased().hasPrefix("host") }, self.root.path) }; let fields = lines[0]')
-s=s.replace('guard file.pathComponents.starts', 'if self.served == 0 { print("PROBE root", file.path, self.canonicalRoot, file.standardizedFileURL.path.hasPrefix(self.root.path + "/")) }; guard file.pathComponents.starts')
 Path('build/LocalAssets.swift').write_text(s)
 PY
 sdk="$(xcrun --sdk iphonesimulator --show-sdk-path)"

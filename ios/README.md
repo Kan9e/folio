@@ -18,7 +18,17 @@
 bash ios/build.sh
 ```
 
-默认输出为 `build/Folio-1.0.5-iOS-arm64.ipa`。可给脚本传入其他输出目录。无需 npm 依赖、CocoaPods 或开发者账号即可生成未签名包。
+默认输出为 `build/Folio-1.0.5-iOS-b4.ipa`。可给脚本传入其他输出目录。无需 npm 依赖、CocoaPods 或开发者账号即可生成未签名包。
+
+### 检查启动资源
+
+构建时生成 FolioWeb.json。设备只提供清单中的资源，启动监听前先读取首页和主脚本。用 macOS 测试程序核对设备包的每个资源与实际返回值。
+
+```sh
+unzip -oq build/Folio-1.0.5-iOS-b4.ipa -d build/checked
+xcrun swiftc -O -swift-version 5 -parse-as-library ios/LocalAssets.swift ios/check-assets.swift -o build/check-assets
+build/check-assets build/checked/Payload/Folio.app
+```
 
 ## 与上游做对照
 
