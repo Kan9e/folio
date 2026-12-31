@@ -18,7 +18,7 @@ s = s.replace('super.viewDidLoad()', '''super.viewDidLoad()
         print("PROBE Reader loaded")
         for tick in [1, 4, 10, 20, 35, 50] {
             DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(tick)) {
-                self.browser.evaluateJavaScript("[document.readyState,typeof window.folio, !!window.folio?.marks, !!window.folio?.renderer,document.body?.innerText?.slice(-250),performance.getEntriesByType('resource').length, window.folio?.renderer?.info?.render?.frame, window.__folioReport?.()]") { value,error in
+                self.browser.evaluateJavaScript("[document.readyState,typeof window.folio, !!window.folio?.marks, !!window.folio?.renderer,document.body?.innerText?.slice(-250),performance.getEntriesByType('resource').length, window.folio?.renderer?.info?.render?.frame, window.__folioReport?.(),location.protocol,location.pathname.split('/').pop()]") { value,error in
                     print("PROBE",tick,self.browser.estimatedProgress,value ?? "nil",error?.localizedDescription ?? "")
                     print("PROBE_NATIVE", self.panel.isHidden, self.details.text ?? "")
                     if self.panel.isHidden, let info = value as? [Any], info.count >= 7, info[2] as? Bool == true, info[3] as? Bool == true, (info[6] as? Double ?? 0) > 0 {print("PROBE_READY")}
@@ -28,6 +28,8 @@ s = s.replace('super.viewDidLoad()', '''super.viewDidLoad()
         }''')
 Path('build/Folio.swift').write_text(s)
 s=Path('ios/LocalAssets.swift').read_text().replace('switch state {','print("PROBE listener", state, server.port as Any); switch state {',1)
+s=s.replace('let fields = lines[0]', 'if self.served == 0 { print("PROBE request", lines.first ?? "?", lines.filter { $0.lowercased().hasPrefix("host") }, self.root.path) }; let fields = lines[0]')
+s=s.replace('guard file.pathComponents.starts', 'if self.served == 0 { print("PROBE root", file.path, self.canonicalRoot, file.standardizedFileURL.path.hasPrefix(self.root.path + "/")) }; guard file.pathComponents.starts')
 Path('build/LocalAssets.swift').write_text(s)
 PY
 sdk="$(xcrun --sdk iphonesimulator --show-sdk-path)"

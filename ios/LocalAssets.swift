@@ -7,6 +7,7 @@ import Network
 final class LocalAssets {
     private let queue = DispatchQueue(label: "folio.assets", qos: .userInitiated)
     private let root = Bundle.main.bundleURL.appendingPathComponent("Web", isDirectory: true)
+    private lazy var canonicalRoot = root.resolvingSymlinksInPath().pathComponents
     private var listener: NWListener?
     private var activity = "idle"
     private var served = 0
@@ -122,10 +123,20 @@ final class LocalAssets {
                   let path = fields[1].split(separator: "?").first?.removingPercentEncoding,
                   path.hasPrefix("/\(self.route)/"), !path.contains("\0"), !path.contains("\\"),
                   !path.split(separator: "/").contains("..") else { self.missing(conn); return }
-            let file = self.root.appendingPathComponent(String(path.dropFirst(self.route.count + 2)))
-            guard file.standardizedFileURL.path.hasPrefix(self.root.path + "/"),
+            // Compare path components, not strings. iOS can spell the container
+            // with or without a /private prefix. Resolve both sides the same way.
+            let relative = String(path.dropFirst(self.route.count + 2))
+            let segments = relative.split(separator: "/", omittingEmptySubsequences: false)
+            guard !segments.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." }) else {
+                self.missing(conn)
+                return
+            }
+            let file = segments.reduce(self.root) {
+                $0.appendingPathComponent(String($1), isDirectory: false)
+            }.resolvingSymlinksInPath()
+            guard file.pathComponents.starts(with: self.canonicalRoot),
                   let contents = try? Data(contentsOf: file, options: .mappedIfSafe) else {
-                self.lastMissing = self.types[file.pathExtension.lowercased()] != nil ? String(file.lastPathComponent.prefix(48)) : "resource"
+                self.lastMissing = "asset"
                 self.missing(conn)
                 return
             }
