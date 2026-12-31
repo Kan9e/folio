@@ -18,9 +18,10 @@ s = s.replace('super.viewDidLoad()', '''super.viewDidLoad()
         print("PROBE Reader loaded")
         for tick in [1, 4, 10, 20, 35, 50] {
             DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(tick)) {
-                self.browser.evaluateJavaScript("[document.readyState,typeof window.folio, !!window.folio?.marks, !!window.folio?.renderer,document.body?.innerText?.slice(-250),performance.getEntriesByType('resource').length, window.folio?.lastT]") { value,error in
+                self.browser.evaluateJavaScript("[document.readyState,typeof window.folio, !!window.folio?.marks, !!window.folio?.renderer,document.body?.innerText?.slice(-250),performance.getEntriesByType('resource').length, window.folio?.renderer?.info?.render?.frame, window.__folioReport?.()]") { value,error in
                     print("PROBE",tick,self.browser.estimatedProgress,value ?? "nil",error?.localizedDescription ?? "")
-                    if let info = value as? [Any], info.count >= 7, info[2] as? Bool == true, info[3] as? Bool == true, (info[6] as? Double ?? 0) > 0 {print("PROBE_READY")}
+                    print("PROBE_NATIVE", self.panel.isHidden, self.details.text ?? "")
+                    if self.panel.isHidden, let info = value as? [Any], info.count >= 7, info[2] as? Bool == true, info[3] as? Bool == true, (info[6] as? Double ?? 0) > 0 {print("PROBE_READY")}
                     fflush(stdout)
                 }
             }

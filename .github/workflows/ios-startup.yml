@@ -6,12 +6,19 @@ permissions:
   contents: read
 jobs:
   run:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Package iPhone and iPad app
+        run: bash ios/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Folio-iOS
+          path: build/*.ipa
+          compression-level: 0
       - name: Check the first frame in an empty iPhone simulator
         run: bash ios/simulator.sh
       - uses: actions/upload-artifact@v4
@@ -20,10 +27,3 @@ jobs:
           name: iPhone-startup
           path: build/startup.png
           if-no-files-found: ignore
-      - name: Package iPhone and iPad app
-        run: bash ios/build.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Folio-iOS
-          path: build/*.ipa
-          compression-level: 0
